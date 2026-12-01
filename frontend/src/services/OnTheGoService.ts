@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { GPSReading } from './LocationService';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database, MatchedListeningEvent } from '../types/database';
+import { getMatchedListeningHistory } from './MatchedListeningHistoryService';
 
 export type OnTheGoSession = {
   id: string;
@@ -7,6 +10,15 @@ export type OnTheGoSession = {
   startedAt: number;
   endedAt: number | null;
   readings: GPSReading[];
+};
+export type RouteSegment = {
+  id: string;
+  song: string | null;
+  genre: string | null;
+  coordinates: {
+    latitude: number;
+    longitude: number;
+  }[];
 };
 
 const ACTIVE_SESSION_PREFIX = 'spotimaps-on-the-go-active:';
@@ -175,4 +187,84 @@ export function endOnTheGoSession(
   );
 
   return operation;
+}
+export async function getOnTheGoSongs(
+  client: SupabaseClient<Database>,
+  session: OnTheGoSession
+): Promise<MatchedListeningEvent[]> {
+  const songs: MatchedListeningEvent[] = [];
+
+  const end = session.endedAt ?? Date.now();
+  const maxWindow = 7 * 24 * 60 * 60 * 1000;
+
+  for (let start = session.startedAt; start < end;) {
+    const windowEnd = Math.min(start + maxWindow, end);
+
+    for (let offset = 0; ; offset += 500) {
+      const page = await getMatchedListeningHistory(client, {
+        from: new Date(start).toISOString(),
+        to: new Date(windowEnd).toISOString(),
+        limit: 500,
+        offset,
+      });
+
+      songs.push(...page);
+
+      if (page.length < 500) {
+        break;
+      }
+    }
+
+    start = windowEnd;
+  }
+
+  return songs.sort(
+    (a, b) =>
+      Date.parse(a.listened_at) - Date.parse(b.listened_at)
+  );
+}
+export function buildRouteSegments(
+  readings: GPSReading[],
+  songs: MatchedListeningEvent[]
+): RouteSegment[] {
+  const segments: RouteSegment[] = [];
+
+  const sortedReadings = [...readings].sort(
+    (a, b) => a.timestamp - b.timestamp
+  );
+
+  for (let i = 0; i < sortedReadings.length - 1; i++) {
+    const current = sortedReadings[i];
+    const next = sortedReadings[i + 1];
+
+    const midpoint =
+      (current.timestamp + next.timestamp) / 2;
+
+    const song = songs.find((song) => {
+      const endTime = Date.parse(song.listened_at);
+      const startTime = endTime - song.duration_ms;
+
+      return midpoint >= startTime && midpoint < endTime;
+    });
+
+    const coordinates = [
+      {
+        latitude: current.latitude,
+        longitude: current.longitude,
+      },
+      {
+        latitude: next.latitude,
+        longitude: next.longitude,
+      },
+    ];
+
+    segments.push({
+      id: `${current.timestamp}-${next.timestamp}`,
+      song: song?.title ?? null,
+      genre: song?.genre ?? null,
+      coordinates,
+    });
+  }
+
+  return segments;
 }

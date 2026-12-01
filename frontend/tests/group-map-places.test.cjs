@@ -31,12 +31,12 @@ function totalPlays(place) {
   return place.songs.reduce((total, song) => total + song.plays, 0);
 }
 
-test('defaults to ten meters and accepts an explicit alternative radius', () => {
-  assert.equal(MAP_GROUP_RADIUS_METERS, 10);
-  const rows = [play('a'), play('b', 11, 1)];
+test('defaults to fifty meters and accepts an explicit alternative radius', () => {
+  assert.equal(MAP_GROUP_RADIUS_METERS, 50);
+  const rows = [play('a'), play('b', 55, 1)];
 
   assert.equal(groupMapPlaces(rows).length, 2);
-  assert.equal(groupMapPlaces(rows, 12).length, 1);
+  assert.equal(groupMapPlaces(rows, 60).length, 1);
 
   for (const radius of [0, -1, NaN, Infinity, -Infinity]) {
     assert.throws(() => groupMapPlaces(rows, radius), RangeError);
@@ -59,8 +59,13 @@ test('combines distinct sample IDs at the same coordinates into the existing pla
   }]);
 });
 
-test('includes the ten-meter boundary and separates points outside it', () => {
-  for (const [distance, expectedPlaces] of [[9, 1], [10, 1], [10.01, 2], [11, 2]]) {
+test('includes the fifty-meter boundary and separates points outside it', () => {
+  for (const [distance, expectedPlaces] of [
+    [45, 1],
+    [50, 1],
+    [50.01, 2],
+    [55, 2],
+  ]) {
     assert.equal(
       groupMapPlaces([play('a'), play('b', distance, 1)]).length,
       expectedPlaces,
@@ -77,19 +82,20 @@ test('uses longitude and latitude in the meter distance calculation', () => {
 
   assert.equal(groupMapPlaces([
     anchor,
-    play('b', 0, 1, { latitude, longitude: eastLongitude(9) }),
+    play('b', 0, 1, { latitude, longitude: eastLongitude(45) }),
   ]).length, 1);
+
   assert.equal(groupMapPlaces([
     anchor,
-    play('b', 0, 1, { latitude, longitude: eastLongitude(11) }),
+    play('b', 0, 1, { latitude, longitude: eastLongitude(55) }),
   ]).length, 2);
 });
 
 test('does not join a walking chain through another group member', () => {
   const places = byId(groupMapPlaces([
     play('a'),
-    play('b', 8, 1),
-    play('c', 16, 2),
+    play('b', 40, 1),
+    play('c', 80, 2),
   ]));
 
   assert.deepEqual([...places.keys()].sort(), ['a', 'c']);
@@ -100,8 +106,8 @@ test('does not join a walking chain through another group member', () => {
 test('keeps the original anchor position instead of moving to a mean', () => {
   const places = byId(groupMapPlaces([
     play('a'),
-    play('b', 8, 1),
-    play('c', 13, 2),
+    play('b', 40, 1),
+    play('c', 65, 2),
   ]));
 
   assert.equal(places.size, 2);
@@ -113,8 +119,8 @@ test('keeps the original anchor position instead of moving to a mean', () => {
 test('allows members on opposite sides of an anchor within its radius', () => {
   const places = groupMapPlaces([
     play('a'),
-    play('b', -9, 1),
-    play('c', 9, 2),
+    play('b', -45, 1),
+    play('c', 45, 2),
   ]);
 
   assert.equal(places.length, 1);
@@ -126,8 +132,8 @@ test('allows members on opposite sides of an anchor within its radius', () => {
 test('chooses the nearest qualifying anchor without merging existing groups', () => {
   const places = byId(groupMapPlaces([
     play('a'),
-    play('b', 18, 1),
-    play('bridge', 10, 2),
+    play('b', 90, 1),
+    play('bridge', 50, 2),
   ]));
 
   assert.equal(places.size, 2);
@@ -137,8 +143,8 @@ test('chooses the nearest qualifying anchor without merging existing groups', ()
 
 test('breaks equal anchor distances by ID rather than creation order', () => {
   const places = byId(groupMapPlaces([
-    play('z', -9),
-    play('a', 9, 1),
+    play('z', -45),
+    play('a', 45, 1),
     play('bridge', 0, 2),
   ]));
 
@@ -150,9 +156,9 @@ test('breaks equal anchor distances by ID rather than creation order', () => {
 test('uses the earliest associated play and stable ID ties independent of input order', () => {
   const rows = [
     play('a'),
-    play('b', 6, 1),
+    play('b', 30, 1),
     play('a', 0, 5),
-    play('c', 25, 2),
+    play('c', 125, 2),
   ];
   const expected = groupMapPlaces(rows);
 
@@ -161,15 +167,15 @@ test('uses the earliest associated play and stable ID ties independent of input 
   assert.deepEqual(expected.map((place) => place.id), ['a', 'c']);
   assert.equal(totalPlays(expected[0]), 3);
 
-  const simultaneous = [play('z'), play('a', 1)];
+  const simultaneous = [play('z'), play('a', 5)];
   assert.equal(groupMapPlaces(simultaneous)[0].id, 'a');
   assert.deepEqual(groupMapPlaces([...simultaneous].reverse()), groupMapPlaces(simultaneous));
 });
 
 test('newer nearby plays preserve marker identity and position', () => {
-  const rows = [play('a'), play('b', 6, 1)];
+  const rows = [play('a'), play('b', 30, 1)];
   const before = groupMapPlaces(rows)[0];
-  const after = groupMapPlaces([...rows, play('c', 9, 2)])[0];
+  const after = groupMapPlaces([...rows, play('c', 45, 2)])[0];
 
   assert.equal(after.id, before.id);
   assert.equal(after.latitude, before.latitude);
@@ -180,9 +186,9 @@ test('newer nearby plays preserve marker identity and position', () => {
 test('preserves all plays while keeping the existing genre-aware song summaries', () => {
   const places = groupMapPlaces([
     play('a', 0, 0, { title: ' Song ', artist: 'Artist', genre: 'Pop' }),
-    play('b', 6, 1, { title: 'Song', artist: 'Artist', genre: ' Pop ' }),
-    play('b', 6, 2, { title: 'Song', artist: 'Artist', genre: 'Rock' }),
-    play('c', 9, 3, { title: 'Other', artist: '', genre: ' ' }),
+    play('b', 30, 1, { title: 'Song', artist: 'Artist', genre: ' Pop ' }),
+    play('b', 30, 2, { title: 'Song', artist: 'Artist', genre: 'Rock' }),
+    play('c', 45, 3, { title: 'Other', artist: '', genre: ' ' }),
   ]);
 
   assert.equal(places.length, 1);
@@ -222,7 +228,7 @@ test('ignores invalid rows without letting them choose anchors or increase count
 
 test('does not mutate the input rows or their array', () => {
   const rows = Object.freeze([
-    Object.freeze(play('b', 6, 2, { title: ' Song ', genre: ' Pop ' })),
+    Object.freeze(play('b', 30, 2, { title: ' Song ', genre: ' Pop ' })),
     Object.freeze(play('a')),
   ]);
   const original = structuredClone(rows);

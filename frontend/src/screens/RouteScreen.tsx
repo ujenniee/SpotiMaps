@@ -1,51 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Polyline, type Region } from 'react-native-maps';
-import { colors, getGenreColor } from '../theme';
-import { startOnTheGoSession, endOnTheGoSession, getActiveOnTheGoSession,}
-from '../services/OnTheGoService';
-import type { GPSReading } from '../services/LocationService';
-type RouteSegment = {
-  id: string;
-  song: string;
-  genre: string | null;
-  coordinates: { latitude: number; longitude: number }[];
-};
+import { colors, getGenreColor, getGenreFamily } from '../theme';
+import { supabase } from '../lib/supabase';
+import type { MatchedListeningEvent } from '../types/database';
 
-const ROUTE: RouteSegment[] = [
-  {
-    id: 'seg-1',
-    song: 'Snooze',
-    genre: 'R&B',
-    coordinates: [
-      { latitude: 47.6575, longitude: -122.308 },
-      { latitude: 47.6568, longitude: -122.307 },
-      { latitude: 47.656, longitude: -122.3062 },
-      { latitude: 47.6555, longitude: -122.3062 },
-    ],
-  },
-  {
-    id: 'seg-2',
-    song: 'NOKIA',
-    genre: 'Hip Hop',
-    coordinates: [
-      { latitude: 47.6555, longitude: -122.3062 },
-      { latitude: 47.6548, longitude: -122.3068 },
-      { latitude: 47.654, longitude: -122.3066 },
-      { latitude: 47.6535, longitude: -122.306 },
-    ],
-  },
-  {
-    id: 'seg-3',
-    song: 'Promise',
-    genre: 'Jazz',
-    coordinates: [
-      { latitude: 47.6535, longitude: -122.306 },
-      { latitude: 47.653, longitude: -122.3055 },
-      { latitude: 47.6527, longitude: -122.3046 },
-    ],
-  },
-];
+import {
+  startOnTheGoSession,
+  endOnTheGoSession,
+  getActiveOnTheGoSession,
+  appendOnTheGoReadings,
+  getOnTheGoSongs,
+  buildRouteSegments,
+  type OnTheGoSession,
+} from '../services/OnTheGoService';
+
+import {
+  getCurrentLocation,
+  type GPSReading,
+} from '../services/LocationService';
 
 const ROUTE_REGION: Region = {
   latitude: 47.655,
@@ -67,22 +40,37 @@ export default function RouteScreen({
   isTracking,
   isSettingsLoading,
   trackingStatus,
-  onTrackingChange,
 }: Props) {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isTripActive, setIsTripActive] = useState(false);
   const [isTripLoading, setIsTripLoading] = useState(true);
-  const [routeReadings, setRouteReadings] = useState<GPSReading[]>([]);
+
+  const [routeReadings, setRouteReadings] =
+    useState<GPSReading[]>([]);
+
+  const [tripSession, setTripSession] =
+    useState<OnTheGoSession | null>(null);
+
+  const [tripSongs, setTripSongs] =
+    useState<MatchedListeningEvent[]>([]);
+
+  // Load an existing active trip.
   useEffect(() => {
     let cancelled = false;
 
     setIsTripLoading(true);
     setIsTripActive(false);
+    setRouteReadings([]);
+    setTripSession(null);
+    setTripSongs([]);
+    setError(null);
 
     const loadActiveTrip = async () => {
       if (!userId) {
-        if (!cancelled) setIsTripLoading(false);
+        if (!cancelled) {
+          setIsTripLoading(false);
+        }
         return;
       }
 
@@ -92,6 +80,7 @@ export default function RouteScreen({
         if (!cancelled) {
           setIsTripActive(session !== null);
           setRouteReadings(session?.readings ?? []);
+          setTripSession(session);
         }
       } catch (loadError) {
         if (!cancelled) {
@@ -114,6 +103,8 @@ export default function RouteScreen({
       cancelled = true;
     };
   }, [userId]);
+
+  // Refresh GPS readings every three seconds.
   useEffect(() => {
     if (!userId || !isTripActive) {
       return;
@@ -129,7 +120,10 @@ export default function RouteScreen({
           setRouteReadings(session.readings);
         }
       } catch (error) {
-        console.error('Could not refresh On-the-Go route:', error);
+        console.error(
+          'Could not refresh On-the-Go route:',
+          error
+        );
       }
     };
 
@@ -145,8 +139,63 @@ export default function RouteScreen({
     };
   }, [userId, isTripActive]);
 
+  // Refresh listening history every five seconds.
+  // Continue refreshing after the trip ends to allow
+  // delayed Spotify history and genre synchronization.
+  useEffect(() => {
+    if (!tripSession || tripSession.userId !== userId) {
+      return;
+    }
+
+    let cancelled = false;
+    let isFetching = false;
+
+    const refreshSongs = async () => {
+      if (isFetching || cancelled) {
+        return;
+      }
+
+      isFetching = true;
+
+      try {
+        const songs = await getOnTheGoSongs(
+          supabase,
+          tripSession
+        );
+
+        if (!cancelled) {
+          setTripSongs(songs);
+        }
+      } catch (error) {
+        console.error(
+          'Could not retrieve On-the-Go songs:',
+          error
+        );
+      } finally {
+        isFetching = false;
+      }
+    };
+
+    void refreshSongs();
+
+    const interval = setInterval(() => {
+      void refreshSongs();
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [tripSession, userId]);
+
+  // Start or end an On-the-Go trip.
   const toggleTracking = async () => {
-    if (isSaving || isTripLoading || isSettingsLoading || !userId) {
+    if (
+      isSaving ||
+      isTripLoading ||
+      isSettingsLoading ||
+      !userId
+    ) {
       return;
     }
 
@@ -155,27 +204,54 @@ export default function RouteScreen({
 
     try {
       if (isTripActive) {
+        // End the current trip.
         const completedTrip = await endOnTheGoSession(userId);
 
         setIsTripActive(false);
         setRouteReadings(completedTrip.readings);
-
-        console.log(
-          `Trip completed with ${completedTrip.readings.length} GPS readings.`
-        );
+        setTripSession(completedTrip);
       } else {
+        // Location tracking must be enabled.
         if (!isTracking) {
           throw new Error(
             'Enable location tracking in Settings before starting a trip.'
           );
         }
 
-        await startOnTheGoSession(userId);
+        // Create a new trip.
+        const session = await startOnTheGoSession(userId);
 
+        setTripSession(session);
+        setTripSongs([]);
         setRouteReadings([]);
         setIsTripActive(true);
 
-        console.log('On-the-Go trip started.');
+        // Capture the starting GPS location immediately.
+        try {
+          const reading = await getCurrentLocation();
+
+          if (reading) {
+            await appendOnTheGoReadings(userId, [reading]);
+          } else {
+            console.warn(
+              'Could not capture initial GPS reading.'
+            );
+          }
+
+          // Retrieve all readings collected since the trip started.
+          const updatedSession =
+            await getActiveOnTheGoSession(userId);
+
+          if (updatedSession) {
+            setRouteReadings(updatedSession.readings);
+          }
+        } catch (locationError) {
+          // Keep the trip active if initial GPS capture fails.
+          console.warn(
+            'Could not capture initial trip location:',
+            locationError
+          );
+        }
       }
     } catch (saveError) {
       setError(
@@ -188,39 +264,112 @@ export default function RouteScreen({
     }
   };
 
+  // Match GPS readings with songs to create genre-colored segments.
+  const routeSegments = useMemo(() => {
+    if (!tripSession || tripSession.userId !== userId) {
+      return [];
+    }
+
+    return buildRouteSegments(routeReadings, tripSongs);
+  }, [routeReadings, tripSongs, tripSession, userId]);
+
+  // Build the legend using only genres present in the route.
+  const routeLegend = useMemo(() => {
+    const genres = new Map<string, string>();
+
+    for (const segment of routeSegments) {
+      const genreFamily = getGenreFamily(segment.genre);
+      const genreColor = getGenreColor(segment.genre);
+
+      if (!genres.has(genreFamily)) {
+        genres.set(genreFamily, genreColor);
+      }
+    }
+
+    return Array.from(genres.entries()).map(
+      ([genre, color]) => ({
+        genre,
+        color,
+      })
+    );
+  }, [routeSegments]);
+
   return (
     <View style={styles.container}>
-<MapView
-  style={StyleSheet.absoluteFill}
-  initialRegion={ROUTE_REGION}
-  showsUserLocation
-  followsUserLocation
->
-  {routeReadings.length >= 2 && (
-    <Polyline
-      coordinates={routeReadings.map((reading) => ({
-        latitude: reading.latitude,
-        longitude: reading.longitude,
-      }))}
-      strokeColor={colors.spotifyGreen}
-      strokeWidth={5}
-    />
-  )}
-</MapView>
+      <MapView
+        style={StyleSheet.absoluteFill}
+        initialRegion={ROUTE_REGION}
+        showsUserLocation
+        followsUserLocation
+      >
+        {routeSegments.map((segment) => (
+          <Polyline
+            key={segment.id}
+            coordinates={segment.coordinates}
+            strokeColor={getGenreColor(segment.genre)}
+            strokeWidth={5}
+          />
+        ))}
+      </MapView>
 
-      <View style={styles.bottomArea} pointerEvents="box-none">
+      {/* Genre legend */}
+      {routeLegend.length > 0 && (
+        <View style={styles.legendContainer}>
+          <Text style={styles.legendTitle}>
+            Genre Key
+          </Text>
+
+          {routeLegend.map((item) => (
+            <View
+              key={item.genre}
+              style={styles.legendRow}
+            >
+              <View
+                style={[
+                  styles.legendColor,
+                  { backgroundColor: item.color },
+                ]}
+              />
+
+              <Text style={styles.legendText}>
+                {item.genre === 'Other'
+                  ? 'Other / Unknown'
+                  : item.genre}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View
+        style={styles.bottomArea}
+        pointerEvents="box-none"
+      >
         <Pressable
           style={({ pressed }) => [
             styles.trackButton,
             isTripActive && styles.trackButtonActive,
             pressed && styles.pressed,
-            (isSettingsLoading || isSaving || isTripLoading || !userId) && styles.disabled,
+            (isSettingsLoading ||
+              isSaving ||
+              isTripLoading ||
+              !userId) &&
+              styles.disabled,
           ]}
           onPress={() => void toggleTracking()}
-          disabled={isSettingsLoading || isSaving || isTripLoading || !userId}
+          disabled={
+            isSettingsLoading ||
+            isSaving ||
+            isTripLoading ||
+            !userId
+          }
           accessibilityRole="button"
           accessibilityState={{
-            disabled: isSettingsLoading || isSaving || isTripLoading || !userId,
+            disabled:
+              isSettingsLoading ||
+              isSaving ||
+              isTripLoading ||
+              !userId,
           }}
         >
           <Text
@@ -236,8 +385,11 @@ export default function RouteScreen({
                 : 'Start Tracking'}
           </Text>
         </Pressable>
+
         {error || trackingStatus ? (
-          <Text style={styles.statusText}>{error ?? trackingStatus}</Text>
+          <Text style={styles.statusText}>
+            {error ?? trackingStatus}
+          </Text>
         ) : null}
       </View>
     </View>
@@ -248,6 +400,50 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+
+  // Genre legend styles.
+  legendContainer: {
+    position: 'absolute',
+    top: 100,
+    left: 16,
+    backgroundColor: colors.white,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    minWidth: 120,
+    shadowColor: '#000000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+  legendTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 8,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  legendColor: {
+    width: 22,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 10,
+  },
+  legendText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.text,
+  },
+
+  // Tracking button styles.
   bottomArea: {
     position: 'absolute',
     left: 0,

@@ -20,7 +20,7 @@ type Group = {
   rows: ListeningRow[];
 };
 
-export const MAP_GROUP_RADIUS_METERS = 10;
+export const MAP_GROUP_RADIUS_METERS = 50;
 
 const compareIds = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
