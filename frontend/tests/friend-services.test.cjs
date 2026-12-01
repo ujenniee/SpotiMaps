@@ -12,6 +12,20 @@ const {
   FriendMapUnavailableError,
 } = require('../src/services/FriendMapService.ts');
 
+function friendMapRow(overrides = {}) {
+  return {
+    id: 'play-1',
+    location_id: 'place-1',
+    title: 'Song',
+    artist: 'Artist',
+    genre: 'Pop',
+    latitude: 47.6,
+    longitude: -122.3,
+    listened_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
 test('friend service maps request and friend RPC results', async () => {
   const calls = [];
   const client = {
@@ -80,33 +94,32 @@ test('blank username searches do not call the backend', async () => {
   assert.equal(called, false);
 });
 
-test('friend map service groups matched rows and hides private/non-friend distinction', async () => {
+test('friend map groups nearby GPS samples, preserves distant stops, and hides private/non-friend distinction', async () => {
   const client = {
     async rpc(name, args) {
       assert.equal(name, 'get_friend_map');
       assert.equal(args.p_friend_id, 'friend-1');
       return {
         data: [
-          {
-            id: 'play-1',
-            location_id: 'place-1',
-            title: 'Song',
-            artist: 'Artist',
-            genre: 'Pop',
-            latitude: 47.6,
-            longitude: -122.3,
-            listened_at: '2026-01-01T00:00:00Z',
-          },
-          {
+          friendMapRow(),
+          friendMapRow({
             id: 'play-2',
-            location_id: 'place-1',
-            title: 'Song',
-            artist: 'Artist',
-            genre: 'Pop',
-            latitude: 47.6,
-            longitude: -122.3,
             listened_at: '2026-01-01T00:01:00Z',
-          },
+          }),
+          friendMapRow({
+            id: 'play-3',
+            location_id: 'nearby-place',
+            title: 'Nearby song',
+            latitude: 47.60005,
+            listened_at: '2026-01-01T00:02:00Z',
+          }),
+          friendMapRow({
+            id: 'play-4',
+            location_id: 'distant-place',
+            title: 'Distant song',
+            latitude: 47.61,
+            listened_at: '2026-01-01T00:03:00Z',
+          }),
         ],
         error: null,
       };
@@ -114,9 +127,19 @@ test('friend map service groups matched rows and hides private/non-friend distin
   };
 
   const places = await fetchFriendMapPlaces(client, 'friend-1');
-  assert.equal(places.length, 1);
-  assert.equal(places[0].id, 'place-1');
-  assert.equal(places[0].songs[0].plays, 2);
+  assert.equal(places.length, 2);
+  assert.equal(places[0].id, 'distant-place');
+  assert.deepEqual(places[1], {
+    id: 'place-1',
+    name: 'Listening stop 2',
+    area: 'Recorded GPS location',
+    latitude: 47.6,
+    longitude: -122.3,
+    songs: [
+      { title: 'Song', artist: 'Artist', genre: 'Pop', plays: 2 },
+      { title: 'Nearby song', artist: 'Artist', genre: 'Pop', plays: 1 },
+    ],
+  });
 
   const deniedClient = {
     rpc: async () => ({ data: null, error: { code: '42501', message: 'Friend map unavailable.' } }),
@@ -125,4 +148,45 @@ test('friend map service groups matched rows and hides private/non-friend distin
     fetchFriendMapPlaces(deniedClient, 'friend-1'),
     FriendMapUnavailableError,
   );
+
+  await assert.rejects(
+    fetchFriendMapPlaces({ rpc: async () => ({ data: null, error: { message: 'network unavailable' } }) }, 'friend-1'),
+    /Could not retrieve friend map: network unavailable/,
+  );
+});
+
+test('friend map groups nearby locations across pages and preserves the requested range', async () => {
+  const fullPage = Array.from({ length: 500 }, (_, index) => friendMapRow({
+    id: `recent-play-${index}`,
+    location_id: `recent-place-${index}`,
+    latitude: 47.60005,
+    listened_at: '2026-01-01T00:01:00Z',
+  }));
+  const olderRow = friendMapRow({ id: 'oldest-play', title: 'Earlier song' });
+  const range = { from: '2026-01-01T00:00:00Z', to: '2026-01-02T00:00:00Z' };
+  const calls = [];
+  const client = {
+    rpc: async (name, args) => {
+      assert.equal(name, 'get_friend_map');
+      assert.equal(args.p_friend_id, 'friend-1');
+      assert.equal(args.p_from, range.from);
+      assert.equal(args.p_to, range.to);
+      assert.equal(args.p_limit, 500);
+      calls.push(args.p_offset);
+      return { data: args.p_offset === 0 ? fullPage : [olderRow], error: null };
+    },
+  };
+
+  assert.deepEqual(await fetchFriendMapPlaces(client, 'friend-1', range), [{
+    id: 'place-1',
+    name: 'Listening stop 1',
+    area: 'Recorded GPS location',
+    latitude: 47.6,
+    longitude: -122.3,
+    songs: [
+      { title: 'Song', artist: 'Artist', genre: 'Pop', plays: 500 },
+      { title: 'Earlier song', artist: 'Artist', genre: 'Pop', plays: 1 },
+    ],
+  }]);
+  assert.deepEqual(calls, [0, 500]);
 });

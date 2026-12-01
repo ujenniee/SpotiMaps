@@ -497,3 +497,36 @@ test('uses the single available spot without showing a redundant picker', async 
   expect(screen.getByText('Cafe · Campus')).toBeTruthy();
   expect(screen.getByText('Track A')).toBeTruthy();
 });
+
+test('one-place export preserves same-title songs with different genres without duplicate keys', async () => {
+  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+  try {
+    const screen = await renderShareModal({
+      visible: true,
+      places: [{
+        ...places[0],
+        songs: [
+          { title: 'Shared song', artist: 'Same artist', genre: 'Pop', plays: 7 },
+          { title: 'Shared song', artist: 'Same artist', genre: 'Jazz', plays: 4 },
+        ],
+      }],
+      initialPlaceId: 'place-1',
+      onClose: jest.fn(),
+    });
+
+    await fireEvent.press(screen.getByLabelText('One place'));
+
+    const artwork = within(screen.getByTestId('map-share-artwork-preview'));
+    expect(artwork.getAllByText('Shared song')).toHaveLength(2);
+    expect(artwork.getByText('Same artist · 7 plays')).toBeTruthy();
+    expect(artwork.getByText('Same artist · 4 plays')).toBeTruthy();
+    expect(artwork.getByText('Pop')).toBeTruthy();
+    expect(artwork.getByText('Jazz')).toBeTruthy();
+    expect(consoleError.mock.calls.filter((args) => (
+      args.some((value) => typeof value === 'string' && /same key/i.test(value))
+    ))).toEqual([]);
+  } finally {
+    consoleError.mockRestore();
+  }
+});
