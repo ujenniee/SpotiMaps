@@ -52,7 +52,7 @@ export default function SongCardScreen({ place, isExpanded, onToggle, onClose }:
         >
           {songs.map((song, index) => (
             <View
-              key={`${song.title}-${song.artist}`}
+              key={JSON.stringify([song.title, song.artist, song.genre])}
               style={[styles.songRow, index === 0 && styles.songRowTop]}
             >
               <View style={[styles.rankBubble, { backgroundColor: getGenreColor(song.genre) }]}>

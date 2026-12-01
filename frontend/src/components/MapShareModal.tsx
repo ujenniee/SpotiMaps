@@ -620,7 +620,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                     {layout === 'place' ? 'ON REPEAT HERE' : 'YOUR MAP SOUNDTRACK'}
                   </Text>
                   {songs.length > 0 ? songs.map((song, index) => (
-                    <View key={`${song.title}-${song.artist}`} style={styles.songRow}>
+                    <View key={JSON.stringify([song.title, song.artist, song.genre])} style={styles.songRow}>
                       <Text style={styles.songNumber}>0{index + 1}</Text>
                       <View style={styles.songCopy}>
                         <Text numberOfLines={1} style={styles.songTitle}>{song.title}</Text>
