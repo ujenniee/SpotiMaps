@@ -451,6 +451,7 @@ along a traveled route using genre-colored lines.
 6. View the recorded route, with colored lines representing the
    genres listened to throughout the journey.
 7. Refer to the Genre Key to identify each genre.
+
 ## Known limitations
 
 - SpotiMaps currently only supports macOS-based development with an
