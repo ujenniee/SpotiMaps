@@ -1,7 +1,6 @@
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { PixelRatio, StyleSheet } from 'react-native';
 import type { ComponentProps } from 'react';
-import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -54,11 +53,6 @@ jest.mock('react-native-view-shot', () => {
   };
 });
 
-jest.mock('expo-media-library', () => ({
-  requestPermissionsAsync: jest.fn(),
-  saveToLibraryAsync: jest.fn(),
-}));
-
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn(),
   shareAsync: jest.fn(),
@@ -87,8 +81,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   (captureRef as jest.Mock).mockResolvedValue('file://map.png');
   takeMapSnapshot.mockResolvedValue('file://native-map.png');
-  (MediaLibrary.requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
-  (MediaLibrary.saveToLibraryAsync as jest.Mock).mockResolvedValue(undefined);
   (Sharing.isAvailableAsync as jest.Mock).mockResolvedValue(true);
   (Sharing.shareAsync as jest.Mock).mockResolvedValue(undefined);
 });
@@ -119,37 +111,6 @@ async function waitForMapReady(screen: RenderResult) {
   expect(screen.queryByTestId('map-export-native-preview')).toBeNull();
 }
 
-test('saves the captured image to Photos after permission is granted', async () => {
-  const screen = await renderShareModal({
-    visible: true,
-    places,
-    initialPlaceId: 'place-1',
-    onClose: jest.fn(),
-  });
-  await waitForMapReady(screen);
-  await fireEvent.press(screen.getByLabelText('Save map image to photos'));
-
-  await waitFor(() => {
-    expect(MediaLibrary.saveToLibraryAsync).toHaveBeenCalledWith('file://map.png');
-  });
-  expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledWith(true, ['photo']);
-});
-
-test('surfaces denied photo permission without attempting to save', async () => {
-  (MediaLibrary.requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: false });
-  const screen = await renderShareModal({
-    visible: true,
-    places,
-    initialPlaceId: 'place-1',
-    onClose: jest.fn(),
-  });
-  await waitForMapReady(screen);
-  await fireEvent.press(screen.getByLabelText('Save map image to photos'));
-
-  expect(await screen.findByText('Allow photo access to save your map image.')).toBeTruthy();
-  expect(MediaLibrary.saveToLibraryAsync).not.toHaveBeenCalled();
-});
-
 test('reports when native sharing is unavailable', async () => {
   (Sharing.isAvailableAsync as jest.Mock).mockResolvedValue(false);
   const screen = await renderShareModal({
@@ -174,6 +135,11 @@ test('shares the captured image through the native share sheet', async () => {
   });
   await waitForMapReady(screen);
 
+  const actions = screen.getByTestId('map-share-actions');
+  expect(StyleSheet.flatten(actions.props.style).alignItems).toBe('center');
+  expect(within(actions).getAllByRole('button')).toHaveLength(1);
+  expect(within(actions).getByLabelText('Share map image')).toBeTruthy();
+
   await fireEvent.press(screen.getByLabelText('Share map image'));
 
   await waitFor(() => {
@@ -186,7 +152,7 @@ test('shares the captured image through the native share sheet', async () => {
   expect(await screen.findByText('Your map image is ready to share.')).toBeTruthy();
 });
 
-test('reuses the cached native snapshot for save and share', async () => {
+test('reuses the cached native map snapshot when sharing more than once', async () => {
   const screen = await renderShareModal({
     visible: true,
     places,
@@ -195,18 +161,14 @@ test('reuses the cached native snapshot for save and share', async () => {
   });
   await waitForMapReady(screen);
 
-  await fireEvent.press(screen.getByLabelText('Save map image to photos'));
-  await waitFor(() => {
-    expect(MediaLibrary.saveToLibraryAsync).toHaveBeenCalledWith('file://map.png');
-  });
-  expect(await screen.findByText('Saved to your photo library.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Share map image'));
-
-  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalled());
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+  await fireEvent.press(screen.getByLabelText('Share map image'));
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
   expect(takeMapSnapshot).toHaveBeenCalledTimes(1);
 });
 
-test('surfaces image capture failures instead of starting save or share', async () => {
+test('surfaces image capture failures instead of starting native sharing', async () => {
   (captureRef as jest.Mock).mockRejectedValue(new Error('capture failed'));
   const screen = await renderShareModal({
     visible: true,
@@ -216,11 +178,10 @@ test('surfaces image capture failures instead of starting save or share', async 
   });
   await waitForMapReady(screen);
 
-  await fireEvent.press(screen.getByLabelText('Save map image to photos'));
+  await fireEvent.press(screen.getByLabelText('Share map image'));
 
   expect(await screen.findByText('capture failed')).toBeTruthy();
-  expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
-  expect(MediaLibrary.saveToLibraryAsync).not.toHaveBeenCalled();
+  expect(Sharing.shareAsync).not.toHaveBeenCalled();
 });
 
 test('surfaces native map snapshot failures', async () => {
@@ -236,7 +197,6 @@ test('surfaces native map snapshot failures', async () => {
     await Promise.resolve();
   });
   expect(await screen.findByText('map snapshot failed')).toBeTruthy();
-  expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
   expect(captureRef).not.toHaveBeenCalled();
 });
 
@@ -316,7 +276,7 @@ test('uses the fitted listening-spot region for both the map and its snapshot', 
   }));
 });
 
-test('captures the complete Story canvas at 9:16 dimensions with an edge-to-edge map', async () => {
+test('captures the complete Story canvas at 9:16 without overscaling on iOS', async () => {
   const screen = await renderShareModal({
     visible: true,
     places,
@@ -344,16 +304,21 @@ test('captures the complete Story canvas at 9:16 dimensions with an edge-to-edge
   expect(artwork.getByText('YOUR MAP SOUNDTRACK')).toBeTruthy();
   expect(artwork.getByText('MADE OF PLACES & PLAYLISTS')).toBeTruthy();
 
-  await fireEvent.press(screen.getByLabelText('Save map image to photos'));
-  await waitFor(() => {
-    expect(captureRef).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        width: STORY_SHARE_FORMAT.width,
-        height: STORY_SHARE_FORMAT.height,
-      }),
-    );
-  });
+  const pixelRatio = jest.spyOn(PixelRatio, 'get').mockReturnValue(3);
+  try {
+    await fireEvent.press(screen.getByLabelText('Share map image'));
+    await waitFor(() => {
+      expect(captureRef).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          width: STORY_SHARE_FORMAT.width / 3,
+          height: STORY_SHARE_FORMAT.height / 3,
+        }),
+      );
+    });
+  } finally {
+    pixelRatio.mockRestore();
+  }
 });
 
 test('composites only markers from selected spots', async () => {
@@ -480,8 +445,9 @@ test('requires at least one selected spot before exporting', async () => {
   await fireEvent.press(screen.getByLabelText('Clear all spots'));
 
   expect(screen.getByText('Select at least one spot to preview the map.')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Save map image to photos'));
-  expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText('Share map image'));
+  expect(captureRef).not.toHaveBeenCalled();
+  expect(Sharing.shareAsync).not.toHaveBeenCalled();
 });
 
 test('uses the single available spot without showing a redundant picker', async () => {
