@@ -342,14 +342,23 @@ export default function App() {
     setStep('app');
   }, []);
 
-  // Settings → Disconnect: forget Spotify on this device, clear the token
-  // from memory, and go back to the Connect Spotify screen
+
   const disconnectSpotify = useCallback(async () => {
     await disconnectSpotifyAccount();
     clearSpotifySession();
     setSpotifyDisplayName(null);
-    setStep('spotify');
   }, [clearSpotifySession]);
+
+  const connectSpotifyFromSettings = useCallback(async () => {
+    const connection = await connectSpotifyAccount();
+    if (!connection) return; 
+    if (currentUserId.current && connection.userId !== currentUserId.current) {
+      throw new Error('Your SpotiMaps account changed. Try connecting Spotify again.');
+    }
+    currentUserId.current = connection.userId;
+    rememberSpotifyConnection(connection);
+    requestSync.current?.();
+  }, [rememberSpotifyConnection]);
 
   useEffect(() => {
     if (step === 'login') {
@@ -810,9 +819,9 @@ export default function App() {
                   isSettingsLoading={isPrivacySettingsLoading}
                   settingsError={privacySettingsError}
                   trackingStatus={trackingStatus}
-                  spotifyDisplayName={spotifyDisplayName}
                   spotifyConnected={spotifyConnection !== null}
                   onDisconnectSpotify={disconnectSpotify}
+                  onConnectSpotify={connectSpotifyFromSettings}
                   onSave={savePrivacySettings}
                   onRetry={() => setPrivacySettingsReloadKey((key) => key + 1)}
                   onLogout={goToLogin}
