@@ -4,6 +4,7 @@ import {
   Image,
   Modal,
   Pressable,
+  PixelRatio,
   Platform,
   ScrollView,
   StyleSheet,
@@ -13,7 +14,6 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
-import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import MapView from 'react-native-maps';
 import ViewShot, { captureRef, type ViewShotRef } from 'react-native-view-shot';
@@ -67,7 +67,6 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
   const [layout, setLayout] = useState<ExportLayout>('map');
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(initialPlaceId);
   const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>(() => places.map(({ id }) => id));
-  const [isSaving, setIsSaving] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [mapReadyKey, setMapReadyKey] = useState<string | null>(null);
   const [mapSnapshots, setMapSnapshots] = useState<Record<string, string>>({});
@@ -124,8 +123,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
     : '';
   const isMapReady = mapReadyKey === mapKey;
   const isMapImageReady = Boolean(mapSnapshotUri) && snapshotImageReadyKey === mapKey;
-  const canExport = !isSaving
-    && !isSharing
+  const canExport = !isSharing
     && visiblePlaces.length > 0
     && isMapImageReady
     && !mapConfigurationError;
@@ -241,32 +239,14 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
       throw new Error('The map image is still being prepared. Please wait.');
     }
 
+    const pixelRatio = Platform.OS === 'ios' ? PixelRatio.get() : 1;
     return captureRef(captureViewRef.current, {
       format: 'png',
       quality: 1,
       result: 'tmpfile',
-      width: STORY_SHARE_FORMAT.width,
-      height: STORY_SHARE_FORMAT.height,
+      width: STORY_SHARE_FORMAT.width / pixelRatio,
+      height: STORY_SHARE_FORMAT.height / pixelRatio,
     });
-  };
-
-  const saveImage = async () => {
-    setIsSaving(true);
-    setMessage('');
-    setError('');
-    try {
-      const imageUri = await makeImage();
-      const permission = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
-      if (!permission.granted) {
-        throw new Error('Allow photo access to save your map image.');
-      }
-      await MediaLibrary.saveToLibraryAsync(imageUri);
-      setMessage('Saved to your photo library.');
-    } catch (saveError) {
-      setError(getErrorMessage(saveError, 'Could not save the map image.'));
-    } finally {
-      setIsSaving(false);
-    }
   };
 
   const shareImage = async () => {
@@ -319,7 +299,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                 setMessage('');
                 setError('');
               }}
-              disabled={isSaving || isSharing}
+              disabled={isSharing}
               style={[styles.layoutOption, layout === 'map' && styles.layoutOptionActive]}
               accessibilityRole="button"
               accessibilityLabel="Whole map"
@@ -336,7 +316,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                   setMessage('');
                   setError('');
                 }}
-                disabled={isSaving || isSharing}
+                disabled={isSharing}
                 style={[styles.layoutOption, layout === 'selected' && styles.layoutOptionActive]}
                 accessibilityRole="button"
                 accessibilityLabel="Selected spots"
@@ -353,7 +333,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                 setMessage('');
                 setError('');
               }}
-              disabled={isSaving || isSharing}
+              disabled={isSharing}
               style={[styles.layoutOption, layout === 'place' && styles.layoutOptionActive]}
               accessibilityRole="button"
               accessibilityLabel="One place"
@@ -375,7 +355,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                     setMessage('');
                     setError('');
                   }}
-                  disabled={isSaving || isSharing}
+                  disabled={isSharing}
                   style={[styles.placeChoice, place.id === selectedPlaceId && styles.placeChoiceActive]}
                   accessibilityRole="button"
                   accessibilityLabel={`Choose ${place.name}`}
@@ -402,7 +382,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                   onPress={() => setSelectedSpotIds(
                     selectedPlaces.length === places.length ? [] : places.map(({ id }) => id),
                   )}
-                  disabled={isSaving || isSharing}
+                  disabled={isSharing}
                   accessibilityRole="button"
                   accessibilityLabel={selectedPlaces.length === places.length ? 'Clear all spots' : 'Select all spots'}
                 >
@@ -422,7 +402,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
                           ? current.filter((id) => id !== place.id)
                           : [...current, place.id]
                       ))}
-                      disabled={isSaving || isSharing}
+                      disabled={isSharing}
                       style={[styles.spotChoice, isSelected && styles.spotChoiceActive]}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: isSelected }}
@@ -650,16 +630,7 @@ export default function MapShareModal({ visible, places, initialPlaceId, onClose
           {error ? <Text style={styles.errorText} accessibilityRole="alert">{error}</Text> : null}
           {message ? <Text style={styles.successText} accessibilityRole="summary">{message}</Text> : null}
 
-          <View style={styles.actions}>
-            <Pressable
-              onPress={() => void saveImage()}
-              disabled={!canExport}
-              style={({ pressed }) => [styles.saveButton, (!canExport || pressed) && styles.buttonMuted]}
-              accessibilityRole="button"
-              accessibilityLabel="Save map image to photos"
-            >
-              {isSaving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.saveButtonText}>Save image</Text>}
-            </Pressable>
+          <View testID="map-share-actions" style={styles.actions}>
             <Pressable
               onPress={() => void shareImage()}
               disabled={!canExport}
@@ -1098,25 +1069,12 @@ const styles = StyleSheet.create({
   actions: {
     width: '100%',
     maxWidth: 360,
-    flexDirection: 'row',
-    gap: 10,
+    alignItems: 'center',
     marginTop: 14,
   },
-  saveButton: {
-    flex: 1,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 15,
-    backgroundColor: '#252740',
-  },
-  saveButtonText: {
-    color: colors.white,
-    fontSize: 14,
-    fontWeight: '700',
-  },
   shareButton: {
-    flex: 1,
+    width: '100%',
+    maxWidth: 260,
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
