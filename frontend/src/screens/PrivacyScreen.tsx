@@ -25,6 +25,7 @@ type Props = {
   onRetry: () => void;
   onLogout: () => Promise<void>;
   onDisconnectSpotify?: () => Promise<void>;
+  onConnectSpotify?: () => Promise<void>;
 };
 
 const PANEL_COLOR = '#A3A3A3';
@@ -41,10 +42,11 @@ export default function PrivacyScreen({
   onRetry,
   onLogout,
   onDisconnectSpotify,
+  onConnectSpotify,
 }: Props) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [isSpotifyBusy, setIsSpotifyBusy] = useState(false);
   const [spotifyError, setSpotifyError] = useState<string | null>(null);
 
   // App.tsx tells us whether Spotify is connected; the name alone isn't reliable
@@ -75,7 +77,7 @@ export default function PrivacyScreen({
   const disconnectSpotify = async () => {
     if (!onDisconnectSpotify) return;
 
-    setIsDisconnecting(true);
+    setIsSpotifyBusy(true);
     setSpotifyError(null);
     try {
       await onDisconnectSpotify();
@@ -83,17 +85,32 @@ export default function PrivacyScreen({
       console.warn('Spotify disconnect failed:', error);
       setSpotifyError('Couldn’t disconnect Spotify. Please try again.');
     } finally {
-      setIsDisconnecting(false);
+      setIsSpotifyBusy(false);
     }
   };
 
-  // Ask first, so nobody disconnects by accident
+  const connectSpotify = async () => {
+    if (!onConnectSpotify) return;
+
+    setIsSpotifyBusy(true);
+    setSpotifyError(null);
+    try {
+      await onConnectSpotify();
+    } catch (error) {
+      console.warn('Spotify connect failed:', error);
+      setSpotifyError('Couldn’t connect Spotify. Please try again.');
+    } finally {
+      setIsSpotifyBusy(false);
+    }
+  };
+
+  // Native popup so nobody disconnects by accident
   const confirmDisconnect = () => {
     Alert.alert(
-      'Disconnect Spotify?',
-      'SpotiMaps will stop adding new songs to your map. Your existing map stays. You can reconnect anytime.',
+      'SpotiMaps needs Spotify',
+      'SpotiMaps needs Spotify connected to add new songs to your map. If you disconnect, new songs won’t be added until you connect again.',
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: 'Keep Connected', style: 'cancel' },
         { text: 'Disconnect', style: 'destructive', onPress: () => void disconnectSpotify() },
       ],
     );
@@ -102,6 +119,14 @@ export default function PrivacyScreen({
   const mapVisibility = settings?.map_visibility ?? 'private';
   const isTrackingEnabled = settings?.location_tracking_enabled ?? false;
   const settingsDisabled = !settings || isSettingsLoading || isSaving;
+
+  // Disconnect when connected, Connect when not
+  let spotifyButton: { label: string; busyLabel: string; onPress: () => void } | null = null;
+  if (isSpotifyConnected && onDisconnectSpotify) {
+    spotifyButton = { label: 'Disconnect', busyLabel: 'Disconnecting…', onPress: confirmDisconnect };
+  } else if (!isSpotifyConnected && onConnectSpotify) {
+    spotifyButton = { label: 'Connect', busyLabel: 'Connecting…', onPress: () => void connectSpotify() };
+  }
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -120,22 +145,22 @@ export default function PrivacyScreen({
               <Text style={styles.rowNote}>
                 {isSpotifyConnected
                   ? 'SpotiMaps can read your recently played tracks only'
-                  : 'Connect Spotify so your songs can show up on your map'}
+                  : 'Connect Spotify so new songs can show up on your map'}
               </Text>
             </View>
-            {isSpotifyConnected && onDisconnectSpotify ? (
+            {spotifyButton ? (
               <Pressable
-                onPress={confirmDisconnect}
-                disabled={isDisconnecting}
+                onPress={spotifyButton.onPress}
+                disabled={isSpotifyBusy}
                 style={({ pressed }) => [
                   styles.lightButton,
-                  (pressed || isDisconnecting) && styles.pressed,
+                  (pressed || isSpotifyBusy) && styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Disconnect Spotify"
+                accessibilityLabel={`${spotifyButton.label} Spotify`}
               >
                 <Text style={styles.lightButtonText}>
-                  {isDisconnecting ? 'Disconnecting…' : 'Disconnect'}
+                  {isSpotifyBusy ? spotifyButton.busyLabel : spotifyButton.label}
                 </Text>
               </Pressable>
             ) : null}
