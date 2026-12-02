@@ -8,7 +8,6 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import * as Location from 'expo-location';
 import { colors } from './src/theme';
-import ActionButton from './src/components/ActionButton';
 import LocationAvailabilityAlert from './src/components/LocationAvailabilityAlert';
 import LoginScreen from './src/screens/LoginScreen';
 import SpotifyConnectScreen from './src/screens/SpotifyConnectScreen';
@@ -17,9 +16,7 @@ import MapScreen from './src/screens/MapScreen';
 import RouteScreen from './src/screens/RouteScreen';
 import FriendScreen from './src/screens/FriendScreen';
 import PrivacyScreen from './src/screens/PrivacyScreen';
-import FriendMapScreen from './src/screens/FriendMapScreen';
 import {
-  getCurrentLocation,
   startTracking,
   stopTracking,
   startBackgroundTracking,
@@ -28,7 +25,6 @@ import {
   setGPSOwner,
   clearGPSOwner,
   syncPendingGPSReadings,
-  type GPSReading,
 } from './src/services/LocationService';
 import {
   getPrivacySettings,
@@ -59,68 +55,9 @@ const TAB_ICONS: Record<string, IconName> = {
   'On-The-Go': 'map-marker-path',
   Friends: 'account-group',
   Settings: 'cog',
-  'GPS Test': 'crosshairs-gps',
 };
 
 type Step = 'login' | 'spotify' | 'location' | 'app';
-
-// GPS testing screen
-type GpsTestScreenProps = {
-  trackingEnabled: boolean;
-  onTrackingChange: (enabled: boolean) => Promise<void>;
-};
-
-function GpsTestScreen({ trackingEnabled, onTrackingChange }: GpsTestScreenProps) {
-  const [gpsReading, setGpsReading] = useState<GPSReading | null>(null);
-  const [gpsMessage, setGpsMessage] = useState('');
-  const [readingCount, setReadingCount] = useState<number | null>(null);
-
-  const testGPS = useCallback(async () => {
-    setGpsMessage('Getting GPS location...');
-    const reading = await getCurrentLocation();
-    if (reading) {
-      setGpsReading(reading);
-      setGpsMessage('GPS location received!');
-    } else {
-      setGpsReading(null);
-      setGpsMessage('Could not get GPS location.');
-    }
-  }, []);
-
-  const handleTrackingChange = async () => {
-    try {
-      await onTrackingChange(!trackingEnabled);
-      setReadingCount(null);
-      setGpsMessage(trackingEnabled ? 'GPS tracking stopped.' : 'GPS tracking enabled.');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not update GPS tracking.';
-      setGpsMessage(message);
-    }
-  };
-
-  return (
-    <View style={styles.appContainer}>
-      <ActionButton label="Test GPS" onPress={testGPS} />
-      <ActionButton
-        label={trackingEnabled ? 'Stop GPS Tracking' : 'Start GPS Tracking'}
-        onPress={handleTrackingChange}
-      />
-      <Text style={styles.statusText}>{gpsMessage}</Text>
-      {readingCount !== null && (
-        <Text style={styles.readingText}>Recorded GPS readings: {readingCount}</Text>
-      )}
-      {gpsReading && (
-        <View style={styles.readingContainer}>
-          <Text style={styles.readingText}>Latitude: {gpsReading.latitude}</Text>
-          <Text style={styles.readingText}>Longitude: {gpsReading.longitude}</Text>
-          <Text style={styles.readingText}>
-            Timestamp: {new Date(gpsReading.timestamp).toLocaleString()}
-          </Text>
-        </View>
-      )}
-    </View>
-  );
-}
 
 export default function App() {
   const [step, setStep] = useState<Step>(SKIP_LOGIN_FOR_TESTING ? 'app' : 'login');
@@ -342,7 +279,6 @@ export default function App() {
     setStep('app');
   }, []);
 
-
   const disconnectSpotify = useCallback(async () => {
     await disconnectSpotifyAccount();
     clearSpotifySession();
@@ -351,7 +287,7 @@ export default function App() {
 
   const connectSpotifyFromSettings = useCallback(async () => {
     const connection = await connectSpotifyAccount();
-    if (!connection) return; 
+    if (!connection) return;
     if (currentUserId.current && connection.userId !== currentUserId.current) {
       throw new Error('Your SpotiMaps account changed. Try connecting Spotify again.');
     }
@@ -828,15 +764,6 @@ export default function App() {
                 />
               )}
             </Tab.Screen>
-
-            <Tab.Screen name="GPS Test">
-              {() => (
-                <GpsTestScreen
-                  trackingEnabled={isLocationTrackingEnabled ?? false}
-                  onTrackingChange={setTrackingEnabled}
-                />
-              )}
-            </Tab.Screen>
           </Tab.Navigator>
         </NavigationContainer>
       )}
@@ -855,27 +782,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 16,
     color: colors.text,
-  },
-  appContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.cream,
-    paddingHorizontal: 24,
-    gap: 16,
-  },
-  statusText: {
-    fontSize: 16,
-    color: colors.text,
-    textAlign: 'center',
-  },
-  readingContainer: {
-    marginTop: 8,
-    alignItems: 'center',
-  },
-  readingText: {
-    color: colors.text,
-    fontSize: 15,
-    marginBottom: 4,
   },
 });
