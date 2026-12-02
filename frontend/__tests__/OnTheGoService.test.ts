@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  appendOnTheGoReadings,
   startOnTheGoSession,
   type OnTheGoSession,
 } from '../src/services/OnTheGoService';
@@ -56,4 +57,35 @@ test('creates one empty active On-the-Go session with stable ownership', async (
   expect(JSON.parse(
     (await AsyncStorage.getItem('spotimaps-on-the-go-active:user-1'))!,
   )).toEqual(session);
+});
+
+test('appends only valid, in-session, unique On-the-Go readings', async () => {
+  await AsyncStorage.setItem(
+    'spotimaps-on-the-go-active:user-1',
+    JSON.stringify({
+      id: 'trip-1',
+      userId: 'user-1',
+      startedAt: 1000,
+      endedAt: null,
+      readings: [
+        { latitude: 47.65, longitude: -122.31, timestamp: 2000 },
+      ],
+    } satisfies OnTheGoSession),
+  );
+
+  await appendOnTheGoReadings('user-1', [
+    { latitude: 47.66, longitude: -122.30, timestamp: 3000 },
+    { latitude: 47.67, longitude: -122.29, timestamp: 2000 },
+    { latitude: 91, longitude: 0, timestamp: 2500 },
+    { latitude: 47.68, longitude: -122.28, timestamp: 500 },
+  ]);
+
+  const session = JSON.parse(
+    (await AsyncStorage.getItem('spotimaps-on-the-go-active:user-1'))!,
+  ) as OnTheGoSession;
+
+  expect(session.readings).toEqual([
+    { latitude: 47.65, longitude: -122.31, timestamp: 2000 },
+    { latitude: 47.66, longitude: -122.30, timestamp: 3000 },
+  ]);
 });
