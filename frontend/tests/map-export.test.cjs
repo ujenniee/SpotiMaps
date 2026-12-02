@@ -4,6 +4,7 @@ const {
   getMapExportGenres,
   getMapExportMarkerPosition,
   getMapExportRegion,
+  getMapExportRegionFromCoordinates,
   getMapExportSongs,
 } = require('../src/utils/mapExport.ts');
 
@@ -59,6 +60,25 @@ test('whole-map region contains every place with padding for a wide image', () =
     const position = getMapExportMarkerPosition(spot, region);
     assert.ok(position.x > 0 && position.x < 1);
     assert.ok(position.y > 0 && position.y < 1);
+  }
+});
+
+test('route export region contains every GPS reading with padding', () => {
+  const coordinates = [
+    { latitude: 47.65, longitude: -122.31 },
+    { latitude: 47.67, longitude: -122.29 },
+  ];
+
+  const region = getMapExportRegionFromCoordinates(coordinates, 360 / 205);
+  assert.ok(Math.abs(region.latitude - 47.66) < 1e-10);
+  assert.ok(Math.abs(region.longitude - (-122.3)) < 1e-10);
+  assert.ok(region.latitudeDelta > 0.02);
+  assert.ok(region.longitudeDelta > 0.02);
+  for (const point of coordinates) {
+    assert.ok(point.latitude > region.latitude - region.latitudeDelta / 2);
+    assert.ok(point.latitude < region.latitude + region.latitudeDelta / 2);
+    assert.ok(point.longitude > region.longitude - region.longitudeDelta / 2);
+    assert.ok(point.longitude < region.longitude + region.longitudeDelta / 2);
   }
 });
 

@@ -4,6 +4,7 @@ import MapView, { Polyline, type Region } from 'react-native-maps';
 import { colors, getGenreColor, getGenreFamily } from '../theme';
 import { supabase } from '../lib/supabase';
 import type { MatchedListeningEvent } from '../types/database';
+import RouteShareModal from '../components/RouteShareModal';
 
 import {
   startOnTheGoSession,
@@ -13,6 +14,7 @@ import {
   getOnTheGoSongs,
   buildRouteSegments,
   type OnTheGoSession,
+  type RouteSegment,
 } from '../services/OnTheGoService';
 
 import {
@@ -54,6 +56,11 @@ export default function RouteScreen({
 
   const [tripSongs, setTripSongs] =
     useState<MatchedListeningEvent[]>([]);
+
+  const [shareSnapshot, setShareSnapshot] = useState<{
+    routeSegments: RouteSegment[];
+    routeLegend: { genre: string; color: string }[];
+  } | null>(null);
 
   // Load an existing active trip.
   useEffect(() => {
@@ -345,6 +352,20 @@ export default function RouteScreen({
         style={styles.bottomArea}
         pointerEvents="box-none"
       >
+        {routeSegments.length > 0 && (
+          <Pressable
+            style={({ pressed }) => [
+              styles.shareButton,
+              pressed && styles.pressed,
+            ]}
+            onPress={() => setShareSnapshot({ routeSegments, routeLegend })}
+            accessibilityRole="button"
+            accessibilityLabel="Share On The Go map"
+          >
+            <Text style={styles.shareButtonText}>Share map</Text>
+          </Pressable>
+        )}
+
         <Pressable
           style={({ pressed }) => [
             styles.trackButton,
@@ -392,6 +413,13 @@ export default function RouteScreen({
           </Text>
         ) : null}
       </View>
+
+      <RouteShareModal
+        visible={shareSnapshot !== null}
+        routeSegments={shareSnapshot?.routeSegments ?? []}
+        routeLegend={shareSnapshot?.routeLegend ?? []}
+        onClose={() => setShareSnapshot(null)}
+      />
     </View>
   );
 }
@@ -456,6 +484,20 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 40,
     borderRadius: 999,
+  },
+  shareButton: {
+    backgroundColor: colors.white,
+    paddingVertical: 11,
+    paddingHorizontal: 24,
+    borderRadius: 999,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: colors.card,
+  },
+  shareButtonText: {
+    fontSize: 15,
+    color: colors.text,
+    fontWeight: '700',
   },
   trackButtonActive: {
     backgroundColor: colors.error,
