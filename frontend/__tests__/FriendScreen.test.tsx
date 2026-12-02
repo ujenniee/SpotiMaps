@@ -11,6 +11,7 @@ import {
   sendFriendRequest,
 } from '../src/services/FriendService';
 import { supabase } from '../src/lib/supabase';
+import { getMyUsername } from '../src/services/ProfileService';
 jest.setTimeout(20000);
 jest.mock('../src/screens/FriendMapScreen', () => ({
   __esModule: true,
@@ -29,6 +30,9 @@ jest.mock('../src/services/FriendService', () => ({
   removeFriend: jest.fn().mockResolvedValue(true),
   searchUsers: jest.fn(),
   sendFriendRequest: jest.fn().mockResolvedValue('new-request'),
+}));
+jest.mock('../src/services/ProfileService', () => ({
+  getMyUsername: jest.fn().mockResolvedValue('testuser'),
 }));
 jest.setTimeout(15000);
 beforeEach(() => {

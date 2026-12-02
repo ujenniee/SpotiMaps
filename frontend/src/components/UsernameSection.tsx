@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors } from '../theme';
 import {
@@ -7,6 +7,7 @@ import {
   normalizeUsername,
   updateMyUsername,
 } from '../services/ProfileService';
+import { useFocusEffect } from '@react-navigation/native';
 
 const PANEL_COLOR = '#A3A3A3';
 
@@ -19,32 +20,36 @@ export default function UsernameSection() {
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
+  useFocusEffect(
+    useCallback(() => {
+      let isMounted = true;
 
-    getMyUsername()
-      .then((username) => {
-        if (isMounted) {
-          setSavedUsername(username);
-          setDraft(username ?? '');
-        }
-      })
-      .catch((error: unknown) => {
-        if (isMounted) {
-          setMessage({
-            kind: 'error',
-            text: error instanceof Error ? error.message : 'Could not load your username.',
-          });
-        }
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
+      setIsLoading(true);
+      getMyUsername()
+        .then((username) => {
+          if (isMounted) {
+            setSavedUsername(username);
+            setDraft(username ?? '');
+            setMessage(null);
+          }
+        })
+        .catch((error: unknown) => {
+          if (isMounted) {
+            setMessage({
+              kind: 'error',
+              text: error instanceof Error ? error.message : 'Could not load your username.',
+            });
+          }
+        })
+        .finally(() => {
+          if (isMounted) setIsLoading(false);
+        });
 
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+      return () => {
+        isMounted = false;
+      };
+    }, []),
+  );
 
   const cleaned = normalizeUsername(draft);
   const hasChanges = cleaned.length > 0 && cleaned !== savedUsername;

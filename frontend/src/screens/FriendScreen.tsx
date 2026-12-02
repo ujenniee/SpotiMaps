@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import SmallActionButton from '../components/SmallActionButton';
@@ -19,6 +19,7 @@ import {
 } from '../services/FriendService';
 import { colors, getReadableTextColor } from '../theme';
 import FriendMapScreen from './FriendMapScreen';
+import { getMyUsername } from '../services/ProfileService';
 
 // Messages users see. The technical error still goes to the console for debugging.
 const LOAD_ERROR_MESSAGE = 'Couldn’t load your friends. Pull down or tap Try again.';
@@ -48,13 +49,36 @@ export default function FriendScreen() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [myUsername, setMyUsername] = useState<string | null>(null);
   // The friend whose map is open, or null when showing the friends list
   const [viewingFriend, setViewingFriend] = useState<Friend | null>(null);
   const isMounted = useRef(true);
 
+  useEffect(() => {
+    void getMyUsername()
+      .then((username) => {
+        if (isMounted.current) setMyUsername(username?.trim() || null);
+      })
+      .catch((error: unknown) => {
+        console.warn('Could not load your username:', error);
+      });
+  }, []);
+
   const loadData = useCallback(async () => {
     if (isMounted.current) setLoadError(null);
     try {
+      const username = await getMyUsername();
+      const normalizedUsername = username?.trim() || null;
+      if (isMounted.current) setMyUsername(normalizedUsername);
+
+      if (!normalizedUsername) {
+        if (isMounted.current) {
+          setRequests([]);
+          setFriends([]);
+        }
+        return;
+      }
+
       const [nextRequests, nextFriends] = await Promise.all([
         fetchFriendRequests(supabase),
         fetchFriends(supabase),
@@ -145,6 +169,14 @@ export default function FriendScreen() {
     }
   };
 
+  const requireUsername = () => {
+    Alert.alert(
+      'Set your username',
+      'You need a username before you can send or receive friend requests. Open Settings to add one.',
+      [{ text: 'OK' }],
+    );
+  };
+
   if (viewingFriend) {
     return (
       <FriendMapScreen
@@ -218,7 +250,13 @@ export default function FriendScreen() {
                       label={label}
                       variant="dark"
                       disabled={busy || isFriend || request !== undefined}
-                      onPress={() => void performAction(() => sendFriendRequest(supabase, result.id))}
+                      onPress={() => {
+                        if (!myUsername) {
+                          requireUsername();
+                          return;
+                        }
+                        void performAction(() => sendFriendRequest(supabase, result.id));
+                      }}
                     />
                   </View>
                 );
