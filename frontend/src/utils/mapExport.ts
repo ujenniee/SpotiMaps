@@ -38,13 +38,20 @@ export function getMapExportRegion(
   places: MapPlace[],
   aspectRatio = MAP_EXPORT_ASPECT_RATIO,
 ): MapExportRegion {
+  return getMapExportRegionFromCoordinates(places, aspectRatio);
+}
+
+export function getMapExportRegionFromCoordinates(
+  coordinates: { latitude: number; longitude: number }[],
+  aspectRatio = MAP_EXPORT_ASPECT_RATIO,
+): MapExportRegion {
   const safeAspectRatio = Number.isFinite(aspectRatio) && aspectRatio > 0
     ? aspectRatio
     : MAP_EXPORT_ASPECT_RATIO;
-  const validPlaces = places.filter(
-    (place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude),
+  const validCoordinates = coordinates.filter(
+    (point) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude),
   );
-  if (validPlaces.length === 0) {
+  if (validCoordinates.length === 0) {
     return {
       ...DEFAULT_MAP_CENTER,
       latitudeDelta: MIN_REGION_DELTA,
@@ -52,8 +59,8 @@ export function getMapExportRegion(
     };
   }
 
-  const latitudes = validPlaces.map((place) => place.latitude);
-  const longitudes = validPlaces.map((place) => place.longitude);
+  const latitudes = validCoordinates.map((point) => point.latitude);
+  const longitudes = validCoordinates.map((point) => point.longitude);
   const minLatitude = Math.min(...latitudes);
   const maxLatitude = Math.max(...latitudes);
   const minLongitude = Math.min(...longitudes);
