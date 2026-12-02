@@ -451,6 +451,10 @@ along a traveled route using genre-colored lines.
 6. View the recorded route, with colored lines representing the
    genres listened to throughout the journey.
 7. Refer to the Genre Key to identify each genre.
+8. Select **Share map** to preview and share an image of the route and
+   its Genre Key using the available device options.
+
+Review the image before sharing, as the route contains location information.
 
 ## Known limitations
 
